@@ -1,0 +1,85 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  AUDITOR
+  READ_ONLY
+}
+
+model Regional {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  users     User[]
+  contracts Contract[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("regionals")
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(READ_ONLY)
+  isActive     Boolean  @default(true)
+  regionalId   String   @db.Uuid
+  regional     Regional @relation(fields: [regionalId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([regionalId])
+  @@map("users")
+}
+
+enum ContractEventType {
+  ORIGINAL
+  PRICE_ADJUSTMENT
+  FINANCIAL_AMENDMENT
+  EXTENSION
+  SUSPENSION
+  RESUMPTION
+  EARLY_TERMINATION
+}
+
+model Contract {
+  id                String          @id @default(uuid()) @db.Uuid
+  code              String
+  categoryCode      String
+  originalStartDate DateTime        @db.Date
+  originalEndDate   DateTime        @db.Date
+  initialCeiling    Decimal         @db.Decimal(18, 2)
+  regionalId        String          @db.Uuid
+  regional          Regional        @relation(fields: [regionalId], references: [id])
+  events            ContractEvent[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([regionalId, code])
+  @@map("contracts")
+}
+
+model ContractEvent {
+  id                String            @id @default(uuid()) @db.Uuid
+  contractId        String            @db.Uuid
+  contract          Contract          @relation(fields: [contractId], references: [id])
+  type              ContractEventType
+  effectiveDate     DateTime          @db.Date
+  newEndDate        DateTime?         @db.Date
+  suspensionEndDate DateTime?         @db.Date
+  ceilingDelta      Decimal?          @db.Decimal(18, 2)
+  description       String?
+  recordedAt        DateTime          @default(now())
+
+  @@index([contractId, effectiveDate])
+  @@map("contract_events")
+}
