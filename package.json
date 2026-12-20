@@ -1,0 +1,26 @@
+{
+  "name": "corporate-contract-audit-ai",
+  "version": "1.0.0",
+  "description": "Corporate contract auditing platform with deterministic business rules, financial reconciliation, temporal contract management, and generative AI integration using NestJS, Next.js, PostgreSQL, and Gemini.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Vitoria-Rabelo/corporate-contract-audit-ai.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Vitoria-Rabelo/corporate-contract-audit-ai/issues"
+  },
+  "homepage": "https://github.com/Vitoria-Rabelo/corporate-contract-audit-ai#readme",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ]
+}
