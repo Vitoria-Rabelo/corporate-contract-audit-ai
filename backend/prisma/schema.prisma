@@ -14,28 +14,29 @@ enum Role {
 }
 
 model Regional {
-  id        String   @id @default(uuid()) @db.Uuid
-  code      String   @unique
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique
   name      String
   users     User[]
   contracts Contract[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 
   @@map("regionals")
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         Role     @default(READ_ONLY)
-  isActive     Boolean  @default(true)
-  regionalId   String   @db.Uuid
-  regional     Regional @relation(fields: [regionalId], references: [id])
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id             String          @id @default(uuid()) @db.Uuid
+  name           String
+  email          String          @unique
+  passwordHash   String
+  role           Role            @default(READ_ONLY)
+  isActive       Boolean         @default(true)
+  regionalId     String          @db.Uuid
+  regional       Regional        @relation(fields: [regionalId], references: [id])
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  auditDecisions AuditDecision[]
 
   @@index([regionalId])
   @@map("users")
@@ -52,17 +53,22 @@ enum ContractEventType {
 }
 
 model Contract {
-  id                String          @id @default(uuid()) @db.Uuid
+  id                String              @id @default(uuid()) @db.Uuid
   code              String
   categoryCode      String
-  originalStartDate DateTime        @db.Date
-  originalEndDate   DateTime        @db.Date
-  initialCeiling    Decimal         @db.Decimal(18, 2)
-  regionalId        String          @db.Uuid
-  regional          Regional        @relation(fields: [regionalId], references: [id])
+  originalStartDate DateTime            @db.Date
+  originalEndDate   DateTime            @db.Date
+  initialCeiling    Decimal             @db.Decimal(18, 2)
+  regionalId        String              @db.Uuid
+  regional          Regional            @relation(fields: [regionalId], references: [id])
   events            ContractEvent[]
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  itemPrices        ContractItemPrice[]
+  measurements      Measurement[]
+  invoiceMovements  InvoiceMovement[]
+  documents         Document[]
+  auditExceptions   AuditException[]
 
   @@unique([regionalId, code])
   @@map("contracts")
@@ -82,4 +88,167 @@ model ContractEvent {
 
   @@index([contractId, effectiveDate])
   @@map("contract_events")
+}
+
+enum MovementType {
+  INVOICE
+  REVERSAL
+}
+
+model ContractItemPrice {
+  id               String    @id @default(uuid()) @db.Uuid
+  contractId       String    @db.Uuid
+  contract         Contract  @relation(fields: [contractId], references: [id])
+  itemCode         String
+  unitPrice        Decimal   @db.Decimal(18, 4)
+  validFrom        DateTime  @db.Date
+  validTo          DateTime? @db.Date
+  sourceSequenceId String?
+  amendmentNumber  String?
+  createdAt        DateTime  @default(now())
+
+  @@index([contractId, itemCode, validFrom])
+  @@map("contract_item_prices")
+}
+
+model Measurement {
+  id          String    @id @default(uuid()) @db.Uuid
+  contractId  String    @db.Uuid
+  contract    Contract  @relation(fields: [contractId], references: [id])
+  bulletinId  String
+  itemCode    String
+  serviceDate DateTime  @db.Date
+  approvedAt  DateTime? @db.Date
+  quantity    Decimal   @db.Decimal(18, 4)
+  slaAchieved Decimal   @db.Decimal(5, 2)
+  createdAt   DateTime  @default(now())
+
+  @@index([contractId, bulletinId])
+  @@index([contractId, serviceDate])
+  @@map("measurements")
+}
+
+model InvoiceMovement {
+  id             String       @id @default(uuid()) @db.Uuid
+  contractId     String       @db.Uuid
+  contract       Contract     @relation(fields: [contractId], references: [id])
+  documentNumber String
+  bulletinRef    String?
+  movementType   MovementType
+  issueDate      DateTime     @db.Date
+  quantity       Decimal      @db.Decimal(18, 4)
+  unitPrice      Decimal      @db.Decimal(18, 4)
+  totalAmount    Decimal      @db.Decimal(18, 2)
+  createdAt      DateTime     @default(now())
+
+  @@index([contractId, documentNumber])
+  @@index([contractId, bulletinRef])
+  @@map("invoice_movements")
+}
+
+enum DocumentType {
+  ORIGINAL_CONTRACT
+  AMENDMENT
+  SUSPENSION
+  TERMINATION
+  OTHER
+}
+
+model Document {
+  id              String           @id @default(uuid()) @db.Uuid
+  contractId      String           @db.Uuid
+  contract        Contract         @relation(fields: [contractId], references: [id])
+  sourceId        String
+  type            DocumentType
+  fileName        String
+  contentText     String           @db.Text
+  contentHash     String?
+  uploadedAt      DateTime
+  auditExceptions AuditException[]
+  createdAt       DateTime         @default(now())
+
+  @@unique([contractId, sourceId])
+  @@unique([contractId, id])
+  @@map("documents")
+}
+
+enum DecisionType {
+  CONFIRM
+  REJECT
+}
+
+enum FeedbackReason {
+  FALSE_POSITIVE
+  CONTRACT_EXCEPTION
+  INCORRECT_SOURCE_DATA
+  DUPLICATE_ALERT
+  OTHER
+}
+
+model AuditDecision {
+  id               String          @id @default(uuid()) @db.Uuid
+  auditExceptionId String          @db.Uuid
+  auditException   AuditException  @relation(fields: [auditExceptionId], references: [id])
+  userId           String          @db.Uuid
+  user             User            @relation(fields: [userId], references: [id])
+  decision         DecisionType
+  reason           FeedbackReason?
+  feedback         String?         @db.Text
+  createdAt        DateTime        @default(now())
+
+  @@index([auditExceptionId])
+  @@index([userId])
+  @@map("audit_decisions")
+}
+
+enum AuditExceptionType {
+  UNIT_PRICE_DIVERGENCE
+  QUANTITY_DIVERGENCE
+  SLA_DIVERGENCE
+  OUTSIDE_VALIDITY
+  SUSPENDED_SERVICE
+  AFTER_TERMINATION
+  INSUFFICIENT_BALANCE
+  MISSING_MEASUREMENT
+  OTHER
+}
+
+enum AuditStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model AuditException {
+  id                 String             @id @default(uuid()) @db.Uuid
+  contractId         String             @db.Uuid
+  contract           Contract           @relation(fields: [contractId], references: [id])
+  documentId         String?            @db.Uuid
+  document           Document?          @relation(fields: [contractId, documentId], references: [contractId, id], onDelete: Restrict)
+  type               AuditExceptionType
+  status             AuditStatus        @default(PENDING)
+  severity           Severity
+  title              String
+  description        String             @db.Text
+  competenceDate     DateTime?          @db.Date
+  expectedAmount     Decimal?           @db.Decimal(18, 2)
+  chargedAmount      Decimal?           @db.Decimal(18, 2)
+  differenceAmount   Decimal?           @db.Decimal(18, 2)
+  calculationDetails Json?
+  clauseReference    String?
+  clauseText         String?            @db.Text
+  decisions          AuditDecision[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([contractId, status])
+  @@index([status, severity])
+  @@map("audit_exceptions")
 }
