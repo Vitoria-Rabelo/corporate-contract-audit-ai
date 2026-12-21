@@ -15,6 +15,7 @@ import type { AuthenticatedUser } from '../auth/types/authenticated-user';
 import { Action } from '../authorization/ability.factory';
 import { RequirePermission } from '../authorization/permission.decorator';
 import { PermissionGuard } from '../authorization/permission.guard';
+import { ContractTimelineDto } from './dto/contract-timeline.dto';
 
 @Controller('contracts')
 @UseGuards(PermissionGuard)
@@ -47,11 +48,16 @@ export class ContractsController {
     return this.contractsService.findOne(id, user);
   }
 
-  @Get(':id/timeline')
-  findTimeline(
+    @Get(':id/timeline')
+    findTimeline(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
-  ) {
-    return this.contractsService.findTimeline(id, user);
-  }
+    @Query() query: ContractTimelineDto,
+    ) {
+    return this.contractsService.findTimeline(
+        id,
+        user,
+        query.competenceDate,
+    );
+}
 }

@@ -6,6 +6,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user';
 import { ListContractsDto } from './dto/list-contracts.dto';
+import { resolveContractTimeline } from './timeline/contract-timeline.resolver';
 
 @Injectable()
 export class ContractsService {
@@ -66,31 +67,42 @@ export class ContractsService {
     return contract;
   }
 
-  async findTimeline(id: string, user: AuthenticatedUser) {
-    const contract = await this.prisma.contract.findFirst({
-      where: {
-        id,
-        regionalId: user.regionalId,
+  async findTimeline(
+  id: string,
+  user: AuthenticatedUser,
+  competenceDate?: string,
+) {
+  const contract = await this.prisma.contract.findFirst({
+    where: {
+      id,
+      regionalId: user.regionalId,
+    },
+    select: {
+      id: true,
+      code: true,
+      originalStartDate: true,
+      originalEndDate: true,
+      events: {
+        orderBy: [
+          { effectiveDate: 'asc' },
+          { recordedAt: 'asc' },
+          { id: 'asc' },
+        ],
       },
-      select: {
-        id: true,
-        code: true,
-        originalStartDate: true,
-        originalEndDate: true,
-        events: {
-          orderBy: [
-            { effectiveDate: 'asc' },
-            { recordedAt: 'asc' },
-            { id: 'asc' },
-          ],
-        },
-      },
-    });
+    },
+  });
 
-    if (!contract) {
-      throw new NotFoundException('Contract not found');
-    }
-
-    return contract;
+  if (!contract) {
+    throw new NotFoundException('Contract not found');
   }
+
+  const referenceDate = competenceDate
+    ? new Date(`${competenceDate}T00:00:00.000Z`)
+    : new Date();
+
+  return {
+    ...contract,
+    snapshot: resolveContractTimeline(contract, referenceDate),
+  };
+}
 }

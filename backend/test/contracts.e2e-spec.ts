@@ -116,20 +116,11 @@ describe('Contracts multi-tenant (e2e)', () => {
       },
     });
 
-    auditorToken = await createUserAndLogin(
-      Role.AUDITOR,
-      regionalA,
-    );
+    auditorToken = await createUserAndLogin(Role.AUDITOR, regionalA);
 
-    readOnlyToken = await createUserAndLogin(
-      Role.READ_ONLY,
-      regionalB,
-    );
+    readOnlyToken = await createUserAndLogin(Role.READ_ONLY, regionalB);
 
-    adminToken = await createUserAndLogin(
-      Role.ADMIN,
-      regionalA,
-    );
+    adminToken = await createUserAndLogin(Role.ADMIN, regionalA);
   }, 15000);
 
   afterAll(async () => {
@@ -209,9 +200,7 @@ describe('Contracts multi-tenant (e2e)', () => {
 
     expect(response.body.events).toHaveLength(1);
 
-    expect(response.body.events[0].type).toBe(
-      ContractEventType.ORIGINAL,
-    );
+    expect(response.body.events[0].type).toBe(ContractEventType.ORIGINAL);
   });
 
   it('should prevent access to another regional timeline', async () => {
@@ -229,8 +218,35 @@ describe('Contracts multi-tenant (e2e)', () => {
   });
 
   it('should reject unauthenticated requests', async () => {
+    await request(app.getHttpServer()).get('/contracts').expect(401);
+  });
+  it('should resolve contract validity by competence date', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/contracts/${contractA}/timeline`)
+      .query({ competenceDate: '2000-01-01' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    expect(response.body.snapshot).toMatchObject({
+      competenceDate: '2000-01-01',
+      status: 'BEFORE_START',
+      serviceAllowed: false,
+    });
+  });
+
+  it('should reject an invalid competence date', async () => {
     await request(app.getHttpServer())
-      .get('/contracts')
-      .expect(401);
+      .get(`/contracts/${contractA}/timeline`)
+      .query({ competenceDate: '2026-02-30' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(400);
+  });
+
+  it('should preserve regional isolation in temporal queries', async () => {
+    await request(app.getHttpServer())
+      .get(`/contracts/${contractB}/timeline`)
+      .query({ competenceDate: '2026-05-15' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(404);
   });
 });
