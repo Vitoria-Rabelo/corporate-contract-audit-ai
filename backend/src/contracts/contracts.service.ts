@@ -1,0 +1,96 @@
+import {
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from '../auth/types/authenticated-user';
+import { ListContractsDto } from './dto/list-contracts.dto';
+
+@Injectable()
+export class ContractsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findAll(
+    user: AuthenticatedUser,
+    query: ListContractsDto,
+  ) {
+    const where: Prisma.ContractWhereInput = {
+      regionalId: user.regionalId,
+    };
+
+    if (query.categoryCode) {
+      where.categoryCode = query.categoryCode;
+    }
+
+    if (query.search) {
+      where.code = {
+        contains: query.search,
+        mode: 'insensitive',
+      };
+    }
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.contract.findMany({
+        where,
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        orderBy: [{ code: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.contract.count({ where }),
+    ]);
+
+    return {
+      data,
+      pagination: {
+        total,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
+  }
+
+  async findOne(id: string, user: AuthenticatedUser) {
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        id,
+        regionalId: user.regionalId,
+      },
+    });
+
+    if (!contract) {
+      throw new NotFoundException('Contract not found');
+    }
+
+    return contract;
+  }
+
+  async findTimeline(id: string, user: AuthenticatedUser) {
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        id,
+        regionalId: user.regionalId,
+      },
+      select: {
+        id: true,
+        code: true,
+        originalStartDate: true,
+        originalEndDate: true,
+        events: {
+          orderBy: [
+            { effectiveDate: 'asc' },
+            { recordedAt: 'asc' },
+            { id: 'asc' },
+          ],
+        },
+      },
+    });
+
+    if (!contract) {
+      throw new NotFoundException('Contract not found');
+    }
+
+    return contract;
+  }
+}

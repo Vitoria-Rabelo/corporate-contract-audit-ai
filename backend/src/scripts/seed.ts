@@ -77,6 +77,38 @@ async function main(): Promise<void> {
       });
     }
 
+const contracts = [
+  {
+    code: 'CTR-NE-001',
+    categoryCode: 'INDUSTRIAL_MAINTENANCE',
+    regionalId: northeast.id,
+    originalStartDate: new Date('2026-01-01'),
+    originalEndDate: new Date('2026-12-31'),
+    initialCeiling: '100000.00',
+  },
+  {
+    code: 'CTR-SE-001',
+    categoryCode: 'LOGISTICS',
+    regionalId: southeast.id,
+    originalStartDate: new Date('2026-01-01'),
+    originalEndDate: new Date('2026-12-31'),
+    initialCeiling: '250000.00',
+  },
+];
+
+for (const contract of contracts) {
+  await prisma.contract.upsert({
+    where: {
+      regionalId_code: {
+        regionalId: contract.regionalId,
+        code: contract.code,
+      },
+    },
+    update: contract,
+    create: contract,
+  });
+}
+
     console.log('Demo seed completed successfully');
   } finally {
     await prisma.$disconnect();
