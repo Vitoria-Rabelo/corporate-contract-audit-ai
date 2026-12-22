@@ -53,6 +53,12 @@ export class AuditExceptionsController {
     return this.auditExceptionsService.findAll(user, query);
   }
 
+  @Get('summary')
+  @RequirePermission(Action.READ, 'AuditException')
+  summary(@CurrentUser() user: AuthenticatedUser) {
+    return this.auditExceptionsService.summary(user);
+  }
+
   @Get(':id')
   @RequirePermission(Action.READ, 'AuditException')
   findOne(

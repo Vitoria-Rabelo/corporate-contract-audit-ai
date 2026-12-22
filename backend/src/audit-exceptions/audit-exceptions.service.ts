@@ -245,4 +245,112 @@ export class AuditExceptionsService {
       };
     });
   }
+
+  async summary(user: AuthenticatedUser) {
+    const scope: Prisma.AuditExceptionWhereInput = {
+      contract: {
+        regionalId: user.regionalId,
+      },
+    };
+
+    const pending = {
+      ...scope,
+      status: 'PENDING' as const,
+    };
+
+    const [
+      contractCount,
+      statuses,
+      severities,
+      overcharge,
+      undercharge,
+      priorities,
+    ] = await this.prisma.$transaction(
+      [
+        this.prisma.contract.count({
+          where: { regionalId: user.regionalId },
+        }),
+
+        this.prisma.auditException.groupBy({
+          by: ['status'],
+          where: scope,
+          _count: { _all: true },
+        }),
+
+        this.prisma.auditException.groupBy({
+          by: ['severity'],
+          where: pending,
+          _count: { _all: true },
+        }),
+
+        this.prisma.auditException.aggregate({
+          where: {
+            ...pending,
+            differenceAmount: { gt: 0 },
+          },
+          _sum: { differenceAmount: true },
+        }),
+
+        this.prisma.auditException.aggregate({
+          where: {
+            ...pending,
+            differenceAmount: { lt: 0 },
+          },
+          _sum: { differenceAmount: true },
+        }),
+
+        this.prisma.auditException.findMany({
+          where: {
+            ...pending,
+            differenceAmount: { gt: 0 },
+          },
+          take: 5,
+          orderBy: [
+            { differenceAmount: 'desc' },
+            { createdAt: 'asc' },
+            { id: 'asc' },
+          ],
+          select: {
+            id: true,
+            type: true,
+            title: true,
+            severity: true,
+            differenceAmount: true,
+            contract: {
+              select: { code: true },
+            },
+          },
+        }),
+      ],
+      {
+        isolationLevel: 'RepeatableRead',
+      },
+    );
+
+    const total = statuses.reduce((sum, item) => sum + item._count._all, 0);
+
+    const pendingCount =
+      statuses.find((item) => item.status === 'PENDING')?._count._all ?? 0;
+
+    return {
+      contractCount,
+      total,
+      pendingCount,
+      reviewRate: total
+        ? Math.round(((total - pendingCount) / total) * 100)
+        : 0,
+      pendingOvercharge: overcharge._sum.differenceAmount?.toFixed(2) ?? '0.00',
+      pendingUndercharge:
+        undercharge._sum.differenceAmount?.abs().toFixed(2) ?? '0.00',
+      byStatus: statuses.map((item) => ({
+        status: item.status,
+        count: item._count._all,
+      })),
+      bySeverity: severities.map((item) => ({
+        severity: item.severity,
+        count: item._count._all,
+      })),
+      priorities,
+    };
+  }
 }
