@@ -116,6 +116,50 @@ describe('Contracts multi-tenant (e2e)', () => {
       },
     });
 
+    await prisma.contractItemPrice.createMany({
+      data: [
+        {
+          contractId: contractA,
+          itemCode: 'ITEM-001',
+          unitPrice: '100.0000',
+          validFrom: new Date('2026-01-01'),
+          validTo: null,
+        },
+        {
+          contractId: contractA,
+          itemCode: 'ITEM-001',
+          unitPrice: '120.0000',
+          validFrom: new Date('2026-03-01'),
+          validTo: null,
+        },
+      ],
+    });
+
+    await prisma.invoiceMovement.createMany({
+      data: [
+        {
+          contractId: contractA,
+          documentNumber: 'MIRO-TEST-001',
+          bulletinRef: 'BOL-TEST-001',
+          movementType: 'INVOICE',
+          issueDate: new Date('2026-02-25'),
+          quantity: '100.0000',
+          unitPrice: '100.0000',
+          totalAmount: '10000.00',
+        },
+        {
+          contractId: contractA,
+          documentNumber: 'MIRO-TEST-002',
+          bulletinRef: 'BOL-TEST-001',
+          movementType: 'REVERSAL',
+          issueDate: new Date('2026-04-30'),
+          quantity: '10.0000',
+          unitPrice: '100.0000',
+          totalAmount: '1000.00',
+        },
+      ],
+    });
+
     auditorToken = await createUserAndLogin(Role.AUDITOR, regionalA);
 
     readOnlyToken = await createUserAndLogin(Role.READ_ONLY, regionalB);
@@ -126,6 +170,14 @@ describe('Contracts multi-tenant (e2e)', () => {
   afterAll(async () => {
     try {
       if (prisma) {
+        await prisma.invoiceMovement.deleteMany({
+          where: { contractId: { in: contractIds } },
+        });
+
+        await prisma.contractItemPrice.deleteMany({
+          where: { contractId: { in: contractIds } },
+        });
+
         await prisma.contractEvent.deleteMany({
           where: { contractId: { in: contractIds } },
         });
@@ -248,5 +300,89 @@ describe('Contracts multi-tenant (e2e)', () => {
       .query({ competenceDate: '2026-05-15' })
       .set('Authorization', `Bearer ${auditorToken}`)
       .expect(404);
+  });
+
+  it('should return the regional contract financial snapshot', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/contracts/${contractA}/financial`)
+      .query({ asOfDate: '2026-12-31' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      effectiveCeiling: '100000.00',
+      grossInvoiced: '10000.00',
+      reversals: '1000.00',
+      netInvoiced: '9000.00',
+      remainingBalance: '91000.00',
+      insufficientBalance: false,
+    });
+  });
+
+  it('should exclude future invoice movements', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/contracts/${contractA}/financial`)
+      .query({ asOfDate: '2026-02-24' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    expect(response.body.netInvoiced).toBe('0.00');
+  });
+
+  it.each([
+    ['2026-02-15', '100.0000'],
+    ['2026-04-15', '120.0000'],
+  ])('should resolve unit price on %s', async (date, expectedPrice) => {
+    const response = await request(app.getHttpServer())
+      .get(`/contracts/${contractA}/unit-price`)
+      .query({
+        itemCode: 'ITEM-001',
+        serviceDate: date,
+      })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    expect(response.body.status).toBe('RESOLVED');
+    expect(response.body.unitPrice).toBe(expectedPrice);
+  });
+
+  it('should identify a missing unit price', async () => {
+    const response = await request(app.getHttpServer())
+      .get(`/contracts/${contractA}/unit-price`)
+      .query({
+        itemCode: 'ITEM-NOT-FOUND',
+        serviceDate: '2026-04-15',
+      })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    expect(response.body.status).toBe('NOT_FOUND');
+  });
+
+  it('should prevent access to another regional financial snapshot', async () => {
+    await request(app.getHttpServer())
+      .get(`/contracts/${contractB}/financial`)
+      .query({ asOfDate: '2026-12-31' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(404);
+  });
+
+  it('should prevent access to another regional unit price', async () => {
+    await request(app.getHttpServer())
+      .get(`/contracts/${contractB}/unit-price`)
+      .query({
+        itemCode: 'ITEM-001',
+        serviceDate: '2026-04-15',
+      })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(404);
+  });
+
+  it('should reject an invalid financial reference date', async () => {
+    await request(app.getHttpServer())
+      .get(`/contracts/${contractA}/financial`)
+      .query({ asOfDate: '2026-02-30' })
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(400);
   });
 });

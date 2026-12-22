@@ -7,6 +7,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user';
 import { ListContractsDto } from './dto/list-contracts.dto';
 import { resolveContractTimeline } from './timeline/contract-timeline.resolver';
+import { resolveFinancialSnapshot } from './financial/financial.resolver';
+import { resolveUnitPrice } from './financial/unit-price.resolver';
 
 @Injectable()
 export class ContractsService {
@@ -68,41 +70,148 @@ export class ContractsService {
   }
 
   async findTimeline(
-  id: string,
-  user: AuthenticatedUser,
-  competenceDate?: string,
-) {
-  const contract = await this.prisma.contract.findFirst({
-    where: {
-      id,
-      regionalId: user.regionalId,
-    },
-    select: {
-      id: true,
-      code: true,
-      originalStartDate: true,
-      originalEndDate: true,
-      events: {
-        orderBy: [
-          { effectiveDate: 'asc' },
-          { recordedAt: 'asc' },
-          { id: 'asc' },
-        ],
+    id: string,
+    user: AuthenticatedUser,
+    competenceDate?: string,
+  ) {
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        id,
+        regionalId: user.regionalId,
       },
-    },
-  });
+      select: {
+        id: true,
+        code: true,
+        originalStartDate: true,
+        originalEndDate: true,
+        events: {
+          orderBy: [
+            { effectiveDate: 'asc' },
+            { recordedAt: 'asc' },
+            { id: 'asc' },
+          ],
+        },
+      },
+    });
 
-  if (!contract) {
-    throw new NotFoundException('Contract not found');
+    if (!contract) {
+      throw new NotFoundException('Contract not found');
+    }
+
+    const referenceDate = competenceDate
+      ? new Date(`${competenceDate}T00:00:00.000Z`)
+      : new Date();
+
+    return {
+      ...contract,
+      snapshot: resolveContractTimeline(
+        contract,
+        referenceDate,
+      ),
+    };
   }
 
-  const referenceDate = competenceDate
-    ? new Date(`${competenceDate}T00:00:00.000Z`)
-    : new Date();
+  async findFinancial(
+    id: string,
+    user: AuthenticatedUser,
+    asOfDate: string,
+  ) {
+    const referenceDate = new Date(
+      `${asOfDate}T00:00:00.000Z`,
+    );
 
-  return {
-    ...contract,
-    snapshot: resolveContractTimeline(contract, referenceDate),
-  };
-}
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        id,
+        regionalId: user.regionalId,
+      },
+      select: {
+        id: true,
+        code: true,
+        initialCeiling: true,
+        events: {
+          where: {
+            type: 'FINANCIAL_AMENDMENT',
+            effectiveDate: { lte: referenceDate },
+          },
+          select: {
+            type: true,
+            effectiveDate: true,
+            ceilingDelta: true,
+          },
+        },
+        invoiceMovements: {
+          where: {
+            issueDate: { lte: referenceDate },
+          },
+          select: {
+            movementType: true,
+            issueDate: true,
+            totalAmount: true,
+          },
+        },
+      },
+    });
+
+    if (!contract) {
+      throw new NotFoundException('Contract not found');
+    }
+
+    return {
+      contractId: contract.id,
+      code: contract.code,
+      ...resolveFinancialSnapshot(
+        {
+          initialCeiling: contract.initialCeiling,
+          events: contract.events,
+          movements: contract.invoiceMovements,
+        },
+        referenceDate,
+      ),
+    };
+  }
+
+  async findUnitPrice(
+    id: string,
+    user: AuthenticatedUser,
+    itemCode: string,
+    serviceDate: string,
+  ) {
+    const referenceDate = new Date(
+      `${serviceDate}T00:00:00.000Z`,
+    );
+
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        id,
+        regionalId: user.regionalId,
+      },
+      select: {
+        id: true,
+        code: true,
+        itemPrices: {
+          where: {
+            itemCode,
+            validFrom: { lte: referenceDate },
+          },
+        },
+      },
+    });
+
+    if (!contract) {
+      throw new NotFoundException('Contract not found');
+    }
+
+    return {
+      contractId: contract.id,
+      code: contract.code,
+      itemCode,
+      serviceDate,
+      ...resolveUnitPrice(
+        contract.itemPrices,
+        itemCode,
+        referenceDate,
+      ),
+    };
+  }
 }

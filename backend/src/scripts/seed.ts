@@ -175,6 +175,93 @@ async function main(): Promise<void> {
       skipDuplicates: true,
     });
 
+    await prisma.contractItemPrice.createMany({
+      data: [
+        {
+          id: '00000000-0000-4000-8000-000000000201',
+          contractId: demoContract.id,
+          itemCode: 'ITEM-001',
+          unitPrice: '100.0000',
+          validFrom: new Date('2026-01-01'),
+          validTo: null,
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000202',
+          contractId: demoContract.id,
+          itemCode: 'ITEM-001',
+          unitPrice: '120.0000',
+          validFrom: new Date('2026-03-01'),
+          validTo: null,
+        },
+      ],
+      skipDuplicates: true,
+    });
+
+    await prisma.measurement.createMany({
+      data: [
+        {
+          id: '00000000-0000-4000-8000-000000000301',
+          contractId: demoContract.id,
+          bulletinId: 'BOL-NE-001',
+          itemCode: 'ITEM-001',
+          serviceDate: new Date('2026-02-15'),
+          approvedAt: new Date('2026-02-20'),
+          quantity: '100.0000',
+          slaAchieved: '100.00',
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000302',
+          contractId: demoContract.id,
+          bulletinId: 'BOL-NE-002',
+          itemCode: 'ITEM-001',
+          serviceDate: new Date('2026-04-15'),
+          approvedAt: new Date('2026-04-20'),
+          quantity: '200.0000',
+          slaAchieved: '100.00',
+        },
+      ],
+      skipDuplicates: true,
+    });
+
+    await prisma.invoiceMovement.createMany({
+      data: [
+        {
+          id: '00000000-0000-4000-8000-000000000401',
+          contractId: demoContract.id,
+          documentNumber: 'MIRO-NE-001',
+          bulletinRef: 'BOL-NE-001',
+          movementType: 'INVOICE',
+          issueDate: new Date('2026-02-25'),
+          quantity: '100.0000',
+          unitPrice: '100.0000',
+          totalAmount: '10000.00',
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000402',
+          contractId: demoContract.id,
+          documentNumber: 'MIRO-NE-002',
+          bulletinRef: 'BOL-NE-002',
+          movementType: 'INVOICE',
+          issueDate: new Date('2026-04-25'),
+          quantity: '200.0000',
+          unitPrice: '130.0000',
+          totalAmount: '26000.00',
+        },
+        {
+          id: '00000000-0000-4000-8000-000000000403',
+          contractId: demoContract.id,
+          documentNumber: 'MIRO-NE-003',
+          bulletinRef: 'BOL-NE-001',
+          movementType: 'REVERSAL',
+          issueDate: new Date('2026-04-30'),
+          quantity: '10.0000',
+          unitPrice: '100.0000',
+          totalAmount: '1000.00',
+        },
+      ],
+      skipDuplicates: true,
+    });
+
     console.log('Demo seed completed successfully');
   } finally {
     await prisma.$disconnect();
@@ -185,3 +272,4 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
