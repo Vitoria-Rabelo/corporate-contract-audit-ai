@@ -1,0 +1,185 @@
+import {
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import type { AuthenticatedUser } from '../auth/types/authenticated-user';
+import { ListAuditExceptionsDto } from './dto/list-audit-exceptions.dto';
+import { evaluateUnitPriceDivergence } from './rules/unit-price-divergence.rule';
+
+@Injectable()
+export class AuditExceptionsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async generateForContract(
+    id: string,
+    user: AuthenticatedUser,
+  ) {
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        id,
+        regionalId: user.regionalId,
+      },
+      select: {
+        id: true,
+        itemPrices: true,
+        measurements: true,
+        invoiceMovements: true,
+      },
+    });
+
+    if (!contract) {
+      throw new NotFoundException('Contract not found');
+    }
+
+    const exceptions: Prisma.AuditExceptionCreateManyInput[] = [];
+
+    const reviewRequired: {
+      invoiceId: string;
+      reason: string;
+    }[] = [];
+
+    for (const invoice of contract.invoiceMovements) {
+      const result = evaluateUnitPriceDivergence(
+        invoice,
+        contract.measurements,
+        contract.itemPrices,
+      );
+
+      if (result.status === 'REVIEW_REQUIRED') {
+        reviewRequired.push({
+          invoiceId: invoice.id,
+          reason: result.reason,
+        });
+        continue;
+      }
+
+      if (result.status !== 'DIVERGENCE') {
+        continue;
+      }
+
+      exceptions.push({
+        contractId: contract.id,
+        sourceKey: `UNIT_PRICE_DIVERGENCE:${invoice.id}`,
+        type: 'UNIT_PRICE_DIVERGENCE',
+        status: 'PENDING',
+        severity: 'HIGH',
+        title: 'Unit price divergence',
+        description: `Invoice ${result.documentNumber} diverges from the effective contractual unit price.`,
+        competenceDate: new Date(
+          `${result.competenceDate}T00:00:00.000Z`,
+        ),
+        expectedAmount: result.expectedAmount,
+        chargedAmount: result.chargedAmount,
+        differenceAmount: result.differenceAmount,
+        calculationDetails: result,
+      });
+    }
+
+    const created = exceptions.length
+      ? await this.prisma.auditException.createMany({
+          data: exceptions,
+          skipDuplicates: true,
+        })
+      : { count: 0 };
+
+    return {
+      contractId: contract.id,
+      detected: exceptions.length,
+      created: created.count,
+      alreadyExists: exceptions.length - created.count,
+      reviewRequired,
+    };
+  }
+
+  async findAll(
+    user: AuthenticatedUser,
+    query: ListAuditExceptionsDto,
+  ) {
+    const where: Prisma.AuditExceptionWhereInput = {
+      contract: {
+        regionalId: user.regionalId,
+      },
+    };
+
+    if (query.contractId) {
+      where.contractId = query.contractId;
+    }
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    if (query.severity) {
+      where.severity = query.severity;
+    }
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.auditException.findMany({
+        where,
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+        orderBy: [
+          { createdAt: 'desc' },
+          { id: 'asc' },
+        ],
+        include: {
+          contract: {
+            select: {
+              id: true,
+              code: true,
+            },
+          },
+        },
+      }),
+      this.prisma.auditException.count({ where }),
+    ]);
+
+    return {
+      data,
+      pagination: {
+        total,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(total / query.limit),
+      },
+    };
+  }
+
+  async findOne(
+    id: string,
+    user: AuthenticatedUser,
+  ) {
+    const exception =
+      await this.prisma.auditException.findFirst({
+        where: {
+          id,
+          contract: {
+            regionalId: user.regionalId,
+          },
+        },
+        include: {
+          contract: {
+            select: {
+              id: true,
+              code: true,
+            },
+          },
+          decisions: {
+            orderBy: {
+              createdAt: 'desc',
+            },
+          },
+        },
+      });
+
+    if (!exception) {
+      throw new NotFoundException(
+        'Audit exception not found',
+      );
+    }
+
+    return exception;
+  }
+}
