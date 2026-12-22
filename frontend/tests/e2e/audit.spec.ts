@@ -1,3 +1,21 @@
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+
+function runFixture(action: "create" | "delete", id?: string): string {
+  const backendDirectory = resolve(process.cwd(), "../backend");
+
+  const output = execFileSync(
+    process.execPath,
+    ["dist/scripts/playwright-fixture.js", action, ...(id ? [id] : [])],
+    {
+      cwd: backendDirectory,
+      encoding: "utf8",
+    },
+  );
+
+  return output.trim().split("\n").at(-1) ?? "";
+}
+
 import { test, expect, type Page } from "@playwright/test";
 
 async function login(page: Page, email: string) {
@@ -70,36 +88,56 @@ test("keeps financial evidence visible during AI generation", async ({
 test("requires structured feedback when rejecting an exception", async ({
   page,
 }) => {
-  await login(page, "auditor.ne@example.test");
+  const exceptionId = runFixture("create");
 
-  await page.getByRole("button", { name: "Rejeitar exceção" }).click();
+  try {
+    await login(page, "auditor.ne@example.test");
 
-  const reason = page.getByLabel("Motivo da rejeição");
+    await page.goto(`/dashboard?exception=${exceptionId}`);
 
-  await expect(reason).toBeVisible();
+    await page.getByRole("button", { name: "Rejeitar exceção" }).click();
 
-  await reason.selectOption("OTHER");
+    const reason = page.getByLabel("Motivo da rejeição");
 
-  await expect(page.getByLabel("Observações")).toHaveJSProperty(
-    "required",
-    true,
-  );
+    await expect(reason).toBeVisible();
 
-  await page.getByRole("button", { name: "Cancelar" }).click();
+    await reason.selectOption("OTHER");
+
+    await expect(page.getByLabel("Observações")).toHaveJSProperty(
+      "required",
+      true,
+    );
+
+    await page.getByRole("button", { name: "Cancelar" }).click();
+  } finally {
+    runFixture("delete", exceptionId);
+  }
 });
 
 test("prevents read-only users from making audit decisions", async ({
   page,
 }) => {
-  await login(page, "readonly.ne@example.test");
+  const exceptionId = runFixture("create");
 
-  await expect(
-    page.getByRole("button", { name: "Confirmar exceção" }),
-  ).toHaveCount(0);
+  try {
+    await login(page, "readonly.ne@example.test");
 
-  await expect(
-    page.getByRole("button", { name: "Rejeitar exceção" }),
-  ).toHaveCount(0);
+    await page.goto(`/dashboard?exception=${exceptionId}`);
+
+    await expect(
+      page.getByText("Seu perfil permite apenas consultar esta exceção."),
+    ).toBeVisible();
+
+    await expect(
+      page.getByRole("button", { name: "Confirmar exceção" }),
+    ).toHaveCount(0);
+
+    await expect(
+      page.getByRole("button", { name: "Rejeitar exceção" }),
+    ).toHaveCount(0);
+  } finally {
+    runFixture("delete", exceptionId);
+  }
 });
 
 test("displays only contracts from the authenticated regional", async ({

@@ -1,15 +1,13 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { BACKEND_URL, SESSION_COOKIE } from './session';
+import { NextRequest, NextResponse } from "next/server";
+import { BACKEND_URL, SESSION_COOKIE, isTrustedOrigin } from "./session";
 
 export async function forwardAuthenticatedPost(
   request: NextRequest,
   path: string,
 ) {
-  const origin = request.headers.get('origin');
-
-  if (origin && origin !== new URL(request.url).origin) {
+  if (!isTrustedOrigin(request)) {
     return NextResponse.json(
-      { message: 'Origem não autorizada.' },
+      { message: "Origem não autorizada." },
       { status: 403 },
     );
   }
@@ -17,10 +15,7 @@ export async function forwardAuthenticatedPost(
   const token = request.cookies.get(SESSION_COOKIE)?.value;
 
   if (!token) {
-    return NextResponse.json(
-      { message: 'Sessão expirada.' },
-      { status: 401 },
-    );
+    return NextResponse.json({ message: "Sessão expirada." }, { status: 401 });
   }
 
   try {
@@ -28,35 +23,34 @@ export async function forwardAuthenticatedPost(
 
     if (body.length > 16000) {
       return NextResponse.json(
-        { message: 'Requisição muito extensa.' },
+        { message: "Requisição muito extensa." },
         { status: 413 },
       );
     }
 
     const upstream = await fetch(`${BACKEND_URL}${path}`, {
-      method: 'POST',
+      method: "POST",
       headers: {
-        'Content-Type': 'application/json',
+        "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
       body,
-      cache: 'no-store',
+      cache: "no-store",
       signal: request.signal,
     });
 
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {
-        'Content-Type':
-          upstream.headers.get('Content-Type') ??
-          'application/json',
-        'Cache-Control': 'no-cache, no-transform',
-        'X-Accel-Buffering': 'no',
+        "Content-Type":
+          upstream.headers.get("Content-Type") ?? "application/json",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
       },
     });
   } catch {
     return NextResponse.json(
-      { message: 'Backend indisponível.' },
+      { message: "Backend indisponível." },
       { status: 503 },
     );
   }

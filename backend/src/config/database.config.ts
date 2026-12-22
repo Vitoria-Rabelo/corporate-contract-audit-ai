@@ -1,6 +1,12 @@
 import { requiredEnv } from './env.config';
 
 export function getDatabaseUrl(): string {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+
+  if (databaseUrl) {
+    return databaseUrl;
+  }
+
   const user = encodeURIComponent(requiredEnv('POSTGRES_USER'));
   const password = encodeURIComponent(requiredEnv('POSTGRES_PASSWORD'));
   const database = encodeURIComponent(requiredEnv('POSTGRES_DB'));
