@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { AuditExceptionsService } from '../audit-exceptions/audit-exceptions.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Role } from '../generated/prisma/enums';
 import { hashPassword } from '../auth/password';
@@ -262,6 +264,92 @@ async function main(): Promise<void> {
       skipDuplicates: true,
     });
 
+    const originalClause =
+      'Cláusula 4.1 — Os serviços do item ITEM-001 serão remunerados ao valor unitário de R$ 100,00, a partir de 01/01/2026.';
+
+    const amendmentClause =
+      'Cláusula 2.1 — A partir de 01/03/2026, o valor unitário do item ITEM-001 passa a ser R$ 120,00, aplicável à data efetiva de execução do serviço.';
+
+    const documents = [
+      {
+        sourceId: 'GED-NE-ORIGINAL-001',
+        type: 'ORIGINAL_CONTRACT' as const,
+        fileName: 'Contrato-Original-NE-001.pdf',
+        contentText: originalClause,
+        uploadedAt: new Date('2026-01-01'),
+      },
+      {
+        sourceId: 'GED-NE-ADITIVO-001',
+        type: 'AMENDMENT' as const,
+        fileName: 'Termo-Aditivo-01-NE-001.pdf',
+        contentText: amendmentClause,
+        uploadedAt: new Date('2026-03-01'),
+      },
+    ];
+
+    for (const document of documents) {
+      await prisma.document.upsert({
+        where: {
+          contractId_sourceId: {
+            contractId: demoContract.id,
+            sourceId: document.sourceId,
+          },
+        },
+        update: {},
+        create: {
+          ...document,
+          contractId: demoContract.id,
+          contentHash: createHash('sha256')
+            .update(document.contentText)
+            .digest('hex'),
+        },
+      });
+    }
+
+    const amendment = await prisma.document.findUniqueOrThrow({
+      where: {
+        contractId_sourceId: {
+          contractId: demoContract.id,
+          sourceId: 'GED-NE-ADITIVO-001',
+        },
+      },
+    });
+
+    const demoAuditor = await prisma.user.findUniqueOrThrow({
+      where: {
+        email: 'auditor.ne@example.test',
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        regionalId: true,
+      },
+    });
+
+    const auditService = new AuditExceptionsService(prisma);
+
+    await auditService.generateForContract(demoContract.id, demoAuditor);
+
+    if (!amendment.contentText.includes(amendmentClause)) {
+      throw new Error('Contractual evidence does not match');
+    }
+
+    await prisma.auditException.updateMany({
+      where: {
+        contractId: demoContract.id,
+        sourceKey: 'UNIT_PRICE_DIVERGENCE:00000000-0000-4000-8000-000000000402',
+        status: 'PENDING',
+        documentId: null,
+      },
+      data: {
+        documentId: amendment.id,
+        clauseReference: 'Cláusula 2.1',
+        clauseText: amendmentClause,
+      },
+    });
+
     console.log('Demo seed completed successfully');
   } finally {
     await prisma.$disconnect();
@@ -272,4 +360,3 @@ main().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
-

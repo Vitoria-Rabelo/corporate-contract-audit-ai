@@ -6,8 +6,7 @@ import {
 } from './financial.resolver';
 
 describe('resolveFinancialSnapshot', () => {
-  const decimal = (value: string) =>
-    new Prisma.Decimal(value);
+  const decimal = (value: string) => new Prisma.Decimal(value);
 
   const referenceDate = new Date('2026-12-31');
 
@@ -18,10 +17,7 @@ describe('resolveFinancialSnapshot', () => {
   };
 
   it('should preserve the original ceiling', () => {
-    const result = resolveFinancialSnapshot(
-      input,
-      referenceDate,
-    );
+    const result = resolveFinancialSnapshot(input, referenceDate);
 
     expect(result.effectiveCeiling).toBe('100000.00');
     expect(result.remainingBalance).toBe('100000.00');

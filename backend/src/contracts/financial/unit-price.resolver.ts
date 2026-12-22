@@ -53,8 +53,7 @@ export function resolveUnitPrice(
   const latestPrice = applicablePrices[0];
 
   const candidates = applicablePrices.filter(
-    (price) =>
-      toDay(price.validFrom) === toDay(latestPrice.validFrom),
+    (price) => toDay(price.validFrom) === toDay(latestPrice.validFrom),
   );
 
   if (candidates.length > 1) {

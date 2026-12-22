@@ -170,6 +170,14 @@ describe('Contracts multi-tenant (e2e)', () => {
   afterAll(async () => {
     try {
       if (prisma) {
+        await prisma.auditException.deleteMany({
+          where: { contractId: { in: contractIds } },
+        });
+
+        await prisma.document.deleteMany({
+          where: { contractId: { in: contractIds } },
+        });
+
         await prisma.invoiceMovement.deleteMany({
           where: { contractId: { in: contractIds } },
         });
@@ -383,6 +391,174 @@ describe('Contracts multi-tenant (e2e)', () => {
       .get(`/contracts/${contractA}/financial`)
       .query({ asOfDate: '2026-02-30' })
       .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(400);
+  });
+
+  async function withMockAi<T>(run: () => Promise<T>) {
+    const provider = process.env.AI_PROVIDER;
+    const latency = process.env.AI_MOCK_LATENCY_MS;
+
+    process.env.AI_PROVIDER = 'mock';
+    process.env.AI_MOCK_LATENCY_MS = '0';
+
+    try {
+      return await run();
+    } finally {
+      if (provider === undefined) {
+        delete process.env.AI_PROVIDER;
+      } else {
+        process.env.AI_PROVIDER = provider;
+      }
+
+      if (latency === undefined) {
+        delete process.env.AI_MOCK_LATENCY_MS;
+      } else {
+        process.env.AI_MOCK_LATENCY_MS = latency;
+      }
+    }
+  }
+
+  function parseSse(text: string) {
+    return text
+      .trim()
+      .split('\n\n')
+      .map((block) => {
+        const [event, data] = block.split('\n');
+
+        return {
+          event: event.slice(7),
+          data: JSON.parse(data.slice(6)),
+        };
+      });
+  }
+
+  it('should stream a grounded contract answer', async () => {
+    const document = await prisma.document.create({
+      data: {
+        contractId: contractA,
+        sourceId: randomUUID(),
+        type: 'ORIGINAL_CONTRACT',
+        fileName: 'contract-a.pdf',
+        contentText: 'Cláusula de teste da regional A.',
+        uploadedAt: new Date('2026-01-01'),
+      },
+    });
+
+    await prisma.document.create({
+      data: {
+        contractId: contractB,
+        sourceId: randomUUID(),
+        type: 'ORIGINAL_CONTRACT',
+        fileName: 'contract-b.pdf',
+        contentText: 'Documento exclusivo da regional B.',
+        uploadedAt: new Date('2026-01-01'),
+      },
+    });
+
+    const response = await withMockAi(() =>
+      request(app.getHttpServer())
+        .post(`/contracts/${contractA}/ask`)
+        .set('Authorization', `Bearer ${auditorToken}`)
+        .send({
+          purpose: 'QA',
+          question: 'Qual é o saldo contratual?',
+          asOfDate: '2026-12-31',
+        })
+        .expect('Content-Type', /text\/event-stream/)
+        .expect(200),
+    );
+
+    const events = parseSse(response.text);
+
+    expect(events[0].event).toBe('status');
+
+    const result = events.find((event) => event.event === 'result');
+
+    expect(result?.data).toMatchObject({
+      provider: 'mock',
+      requiresHumanReview: true,
+      citations: [
+        {
+          documentId: document.id,
+          quote: 'Cláusula de teste da regional A.',
+        },
+      ],
+    });
+
+    const streamedText = events
+      .filter((event) => event.event === 'chunk')
+      .map((event) => event.data.text)
+      .join('');
+
+    expect(streamedText).toBe(result?.data.answer);
+    expect(response.text).not.toContain('Documento exclusivo da regional B.');
+  });
+
+  it('should generate a notification draft for an audit exception', async () => {
+    const exception = await prisma.auditException.create({
+      data: {
+        contractId: contractA,
+        type: 'UNIT_PRICE_DIVERGENCE',
+        severity: 'HIGH',
+        title: 'Test price divergence',
+        description: 'Test exception for notification generation',
+        expectedAmount: '24000.00',
+        chargedAmount: '26000.00',
+        differenceAmount: '2000.00',
+      },
+    });
+
+    const response = await withMockAi(() =>
+      request(app.getHttpServer())
+        .post(`/contracts/${contractA}/ask`)
+        .set('Authorization', `Bearer ${auditorToken}`)
+        .send({
+          purpose: 'NOTIFICATION',
+          exceptionId: exception.id,
+          question: 'Gere uma minuta de notificação.',
+        })
+        .expect(200),
+    );
+
+    const result = parseSse(response.text).find(
+      (event) => event.event === 'result',
+    );
+
+    expect(result?.data.notificationDraft).toContain('2000.00');
+    expect(result?.data.requiresHumanReview).toBe(true);
+  });
+
+  it('should prevent AI requests for another regional contract', async () => {
+    await request(app.getHttpServer())
+      .post(`/contracts/${contractB}/ask`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({ question: 'Qual é o saldo?' })
+      .expect(404);
+  });
+
+  it('should reject unauthenticated AI requests', async () => {
+    await request(app.getHttpServer())
+      .post(`/contracts/${contractA}/ask`)
+      .send({ question: 'Qual é o saldo?' })
+      .expect(401);
+  });
+
+  it('should reject an empty AI question', async () => {
+    await request(app.getHttpServer())
+      .post(`/contracts/${contractA}/ask`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({ question: '' })
+      .expect(400);
+  });
+
+  it('should require an exception for notification generation', async () => {
+    await request(app.getHttpServer())
+      .post(`/contracts/${contractA}/ask`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({
+        purpose: 'NOTIFICATION',
+        question: 'Gere uma minuta.',
+      })
       .expect(400);
   });
 });

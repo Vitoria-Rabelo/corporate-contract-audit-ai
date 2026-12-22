@@ -1,7 +1,4 @@
-import {
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/types/authenticated-user';
@@ -14,10 +11,7 @@ import { resolveUnitPrice } from './financial/unit-price.resolver';
 export class ContractsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(
-    user: AuthenticatedUser,
-    query: ListContractsDto,
-  ) {
+  async findAll(user: AuthenticatedUser, query: ListContractsDto) {
     const where: Prisma.ContractWhereInput = {
       regionalId: user.regionalId,
     };
@@ -104,21 +98,12 @@ export class ContractsService {
 
     return {
       ...contract,
-      snapshot: resolveContractTimeline(
-        contract,
-        referenceDate,
-      ),
+      snapshot: resolveContractTimeline(contract, referenceDate),
     };
   }
 
-  async findFinancial(
-    id: string,
-    user: AuthenticatedUser,
-    asOfDate: string,
-  ) {
-    const referenceDate = new Date(
-      `${asOfDate}T00:00:00.000Z`,
-    );
+  async findFinancial(id: string, user: AuthenticatedUser, asOfDate: string) {
+    const referenceDate = new Date(`${asOfDate}T00:00:00.000Z`);
 
     const contract = await this.prisma.contract.findFirst({
       where: {
@@ -177,9 +162,7 @@ export class ContractsService {
     itemCode: string,
     serviceDate: string,
   ) {
-    const referenceDate = new Date(
-      `${serviceDate}T00:00:00.000Z`,
-    );
+    const referenceDate = new Date(`${serviceDate}T00:00:00.000Z`);
 
     const contract = await this.prisma.contract.findFirst({
       where: {
@@ -207,11 +190,7 @@ export class ContractsService {
       code: contract.code,
       itemCode,
       serviceDate,
-      ...resolveUnitPrice(
-        contract.itemPrices,
-        itemCode,
-        referenceDate,
-      ),
+      ...resolveUnitPrice(contract.itemPrices, itemCode, referenceDate),
     };
   }
 }

@@ -1,9 +1,6 @@
 import { Prisma } from '../../generated/prisma/client';
 
-import {
-  resolveUnitPrice,
-  type ContractPrice,
-} from './unit-price.resolver';
+import { resolveUnitPrice, type ContractPrice } from './unit-price.resolver';
 
 describe('resolveUnitPrice', () => {
   function price(
@@ -72,14 +69,7 @@ describe('resolveUnitPrice', () => {
 
   it('should include the last valid date', () => {
     const result = resolveUnitPrice(
-      [
-        price(
-          'original',
-          '100.00',
-          '2026-01-01',
-          '2026-02-28',
-        ),
-      ],
+      [price('original', '100.00', '2026-01-01', '2026-02-28')],
       'ITEM-001',
       new Date('2026-02-28'),
     );
@@ -89,14 +79,7 @@ describe('resolveUnitPrice', () => {
 
   it('should reject expired prices', () => {
     const result = resolveUnitPrice(
-      [
-        price(
-          'original',
-          '100.00',
-          '2026-01-01',
-          '2026-02-28',
-        ),
-      ],
+      [price('original', '100.00', '2026-01-01', '2026-02-28')],
       'ITEM-001',
       new Date('2026-03-15'),
     );
@@ -108,15 +91,7 @@ describe('resolveUnitPrice', () => {
 
   it('should ignore prices belonging to another item', () => {
     const result = resolveUnitPrice(
-      [
-        price(
-          'other',
-          '200.00',
-          '2026-01-01',
-          null,
-          'ITEM-002',
-        ),
-      ],
+      [price('other', '200.00', '2026-01-01', null, 'ITEM-002')],
       'ITEM-001',
       new Date('2026-04-15'),
     );

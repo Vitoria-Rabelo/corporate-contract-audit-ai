@@ -30,14 +30,9 @@ export function resolveFinancialSnapshot(
   let reversals = new Prisma.Decimal(0);
 
   for (const event of input.events) {
-    const effectiveDate = event.effectiveDate
-      .toISOString()
-      .slice(0, 10);
+    const effectiveDate = event.effectiveDate.toISOString().slice(0, 10);
 
-    if (
-      event.type !== 'FINANCIAL_AMENDMENT' ||
-      effectiveDate > referenceDate
-    ) {
+    if (event.type !== 'FINANCIAL_AMENDMENT' || effectiveDate > referenceDate) {
       continue;
     }
 
@@ -45,15 +40,11 @@ export function resolveFinancialSnapshot(
       throw new Error('Financial amendment has no ceiling delta');
     }
 
-    ceilingAdjustments = ceilingAdjustments.plus(
-      event.ceilingDelta,
-    );
+    ceilingAdjustments = ceilingAdjustments.plus(event.ceilingDelta);
   }
 
   for (const movement of input.movements) {
-    const issueDate = movement.issueDate
-      .toISOString()
-      .slice(0, 10);
+    const issueDate = movement.issueDate.toISOString().slice(0, 10);
 
     if (issueDate > referenceDate) {
       continue;
@@ -64,25 +55,17 @@ export function resolveFinancialSnapshot(
     }
 
     if (movement.movementType === 'INVOICE') {
-      grossInvoiced = grossInvoiced.plus(
-        movement.totalAmount,
-      );
+      grossInvoiced = grossInvoiced.plus(movement.totalAmount);
     } else {
-      reversals = reversals.plus(
-        movement.totalAmount,
-      );
+      reversals = reversals.plus(movement.totalAmount);
     }
   }
 
-  const effectiveCeiling = input.initialCeiling.plus(
-    ceilingAdjustments,
-  );
+  const effectiveCeiling = input.initialCeiling.plus(ceilingAdjustments);
 
   const netInvoiced = grossInvoiced.minus(reversals);
 
-  const remainingBalance = effectiveCeiling.minus(
-    netInvoiced,
-  );
+  const remainingBalance = effectiveCeiling.minus(netInvoiced);
 
   return {
     asOfDate: referenceDate,

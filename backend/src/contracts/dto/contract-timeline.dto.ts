@@ -1,8 +1,4 @@
-import {
-  IsOptional,
-  IsDateString,
-  Matches,
-} from 'class-validator';
+import { IsOptional, IsDateString, Matches } from 'class-validator';
 
 export class ContractTimelineDto {
   @IsOptional()

@@ -30,30 +30,21 @@ describe('resolveContractTimeline', () => {
   }
 
   it('should recognize an active contract', () => {
-    const result = resolveContractTimeline(
-      contract,
-      date('2026-03-15'),
-    );
+    const result = resolveContractTimeline(contract, date('2026-03-15'));
 
     expect(result.status).toBe('ACTIVE');
     expect(result.serviceAllowed).toBe(true);
   });
 
   it('should reject services before the contract starts', () => {
-    const result = resolveContractTimeline(
-      contract,
-      date('2025-12-31'),
-    );
+    const result = resolveContractTimeline(contract, date('2025-12-31'));
 
     expect(result.status).toBe('BEFORE_START');
     expect(result.serviceAllowed).toBe(false);
   });
 
   it('should recognize an expired contract', () => {
-    const result = resolveContractTimeline(
-      contract,
-      date('2027-01-01'),
-    );
+    const result = resolveContractTimeline(contract, date('2027-01-01'));
 
     expect(result.status).toBe('EXPIRED');
   });
@@ -145,9 +136,7 @@ describe('resolveContractTimeline', () => {
     const result = resolveContractTimeline(
       {
         ...contract,
-        events: [
-          event('EARLY_TERMINATION', '2026-10-01'),
-        ],
+        events: [event('EARLY_TERMINATION', '2026-10-01')],
       },
       date('2026-10-01'),
     );
@@ -160,9 +149,7 @@ describe('resolveContractTimeline', () => {
     const result = resolveContractTimeline(
       {
         ...contract,
-        events: [
-          event('EARLY_TERMINATION', '2026-10-01'),
-        ],
+        events: [event('EARLY_TERMINATION', '2026-10-01')],
       },
       date('2026-09-30'),
     );

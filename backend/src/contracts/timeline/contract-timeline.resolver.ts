@@ -1,11 +1,7 @@
 import type { ContractEventType } from '../../generated/prisma/client';
 
 export type ContractValidityStatus =
-  | 'BEFORE_START'
-  | 'ACTIVE'
-  | 'SUSPENDED'
-  | 'EXPIRED'
-  | 'TERMINATED';
+  'BEFORE_START' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'TERMINATED';
 
 export interface TimelineEvent {
   id: string;
