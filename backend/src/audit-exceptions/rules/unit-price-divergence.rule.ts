@@ -40,16 +40,16 @@ export function evaluateUnitPriceDivergence(
   }
 
   const candidates = measurements.filter(
-    (measurement) =>
-      measurement.bulletinId === invoice.bulletinRef,
+    (measurement) => measurement.bulletinId === invoice.bulletinRef,
   );
 
   if (candidates.length !== 1) {
     return {
       status: 'REVIEW_REQUIRED' as const,
-      reason: candidates.length === 0
-        ? 'MISSING_MEASUREMENT'
-        : 'AMBIGUOUS_MEASUREMENT',
+      reason:
+        candidates.length === 0
+          ? 'MISSING_MEASUREMENT'
+          : 'AMBIGUOUS_MEASUREMENT',
     };
   }
 
@@ -64,15 +64,14 @@ export function evaluateUnitPriceDivergence(
   if (resolution.status !== 'RESOLVED') {
     return {
       status: 'REVIEW_REQUIRED' as const,
-      reason: resolution.status === 'NOT_FOUND'
-        ? 'PRICE_NOT_FOUND'
-        : 'AMBIGUOUS_PRICE',
+      reason:
+        resolution.status === 'NOT_FOUND'
+          ? 'PRICE_NOT_FOUND'
+          : 'AMBIGUOUS_PRICE',
     };
   }
 
-  const expectedUnitPrice = new Prisma.Decimal(
-    resolution.unitPrice,
-  );
+  const expectedUnitPrice = new Prisma.Decimal(resolution.unitPrice);
 
   const expectedAmount = invoice.quantity
     .mul(expectedUnitPrice)
@@ -89,14 +88,12 @@ export function evaluateUnitPriceDivergence(
     };
   }
 
-  const differenceAmount = chargedAmount.minus(
-    expectedAmount,
-  );
+  const differenceAmount = chargedAmount.minus(expectedAmount);
 
   return {
     status: expectedUnitPrice.eq(invoice.unitPrice)
-      ? 'MATCH' as const
-      : 'DIVERGENCE' as const,
+      ? ('MATCH' as const)
+      : ('DIVERGENCE' as const),
     type: 'UNIT_PRICE_DIVERGENCE' as const,
     invoiceId: invoice.id,
     documentNumber: invoice.documentNumber,
@@ -104,9 +101,7 @@ export function evaluateUnitPriceDivergence(
     bulletinId: measurement.bulletinId,
     itemCode: measurement.itemCode,
     priceId: resolution.priceId,
-    competenceDate: measurement.serviceDate
-      .toISOString()
-      .slice(0, 10),
+    competenceDate: measurement.serviceDate.toISOString().slice(0, 10),
     quantity: invoice.quantity.toFixed(4),
     expectedUnitPrice: expectedUnitPrice.toFixed(4),
     chargedUnitPrice: invoice.unitPrice.toFixed(4),

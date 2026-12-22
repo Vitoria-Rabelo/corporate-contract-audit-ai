@@ -1,16 +1,6 @@
 import { Type } from 'class-transformer';
-import {
-  IsOptional,
-  IsEnum,
-  IsUUID,
-  IsInt,
-  Min,
-  Max,
-} from 'class-validator';
-import {
-  AuditStatus,
-  Severity,
-} from '../../generated/prisma/enums';
+import { IsOptional, IsEnum, IsUUID, IsInt, Min, Max } from 'class-validator';
+import { AuditStatus, Severity } from '../../generated/prisma/enums';
 
 export class ListAuditExceptionsDto {
   @IsOptional()

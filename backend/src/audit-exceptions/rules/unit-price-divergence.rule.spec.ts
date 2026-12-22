@@ -8,8 +8,7 @@ import {
 } from './unit-price-divergence.rule';
 
 describe('evaluateUnitPriceDivergence', () => {
-  const decimal = (value: string) =>
-    new Prisma.Decimal(value);
+  const decimal = (value: string) => new Prisma.Decimal(value);
 
   const invoice: AuditInvoice = {
     id: 'invoice-1',
@@ -46,11 +45,7 @@ describe('evaluateUnitPriceDivergence', () => {
   ];
 
   it('should detect an overcharged unit price', () => {
-    const result = evaluateUnitPriceDivergence(
-      invoice,
-      [measurement],
-      prices,
-    );
+    const result = evaluateUnitPriceDivergence(invoice, [measurement], prices);
 
     expect(result).toMatchObject({
       status: 'DIVERGENCE',
@@ -77,11 +72,7 @@ describe('evaluateUnitPriceDivergence', () => {
   });
 
   it('should identify a missing measurement', () => {
-    const result = evaluateUnitPriceDivergence(
-      invoice,
-      [],
-      prices,
-    );
+    const result = evaluateUnitPriceDivergence(invoice, [], prices);
 
     expect(result).toEqual({
       status: 'REVIEW_REQUIRED',
@@ -105,10 +96,7 @@ describe('evaluateUnitPriceDivergence', () => {
   it('should identify multiple matching measurements', () => {
     const result = evaluateUnitPriceDivergence(
       invoice,
-      [
-        measurement,
-        { ...measurement, id: 'measurement-2' },
-      ],
+      [measurement, { ...measurement, id: 'measurement-2' }],
       prices,
     );
 
@@ -129,11 +117,7 @@ describe('evaluateUnitPriceDivergence', () => {
   });
 
   it('should identify a missing contractual price', () => {
-    const result = evaluateUnitPriceDivergence(
-      invoice,
-      [measurement],
-      [],
-    );
+    const result = evaluateUnitPriceDivergence(invoice, [measurement], []);
 
     expect(result).toEqual({
       status: 'REVIEW_REQUIRED',

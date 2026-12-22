@@ -160,6 +160,14 @@ describe('Audit exceptions (e2e)', () => {
   afterAll(async () => {
     try {
       if (prisma) {
+        await prisma.auditDecision.deleteMany({
+          where: {
+            auditException: {
+              contractId: { in: contractIds },
+            },
+          },
+        });
+
         await prisma.auditException.deleteMany({
           where: { contractId: { in: contractIds } },
         });
@@ -292,5 +300,169 @@ describe('Audit exceptions (e2e)', () => {
 
   it('should reject unauthenticated requests', async () => {
     await request(app.getHttpServer()).get('/audit-exceptions').expect(401);
+  });
+
+  async function createPendingException() {
+    const contractId = await createContract(regionalA);
+
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/contracts/${contractId}/generate`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    return prisma.auditException.findFirstOrThrow({
+      where: { contractId },
+    });
+  }
+
+  it('should confirm an exception and preserve its decision history', async () => {
+    const exception = await createPendingException();
+
+    const profile = await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    const response = await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exception.id}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({ decision: 'CONFIRM' })
+      .expect(201);
+
+    expect(response.body.status).toBe('CONFIRMED');
+    expect(response.body.decision.userId).toBe(profile.body.id);
+
+    const saved = await prisma.auditException.findUniqueOrThrow({
+      where: { id: exception.id },
+      include: { decisions: true },
+    });
+
+    expect(saved.status).toBe('CONFIRMED');
+    expect(saved.decisions).toHaveLength(1);
+
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exception.id}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({ decision: 'CONFIRM' })
+      .expect(409);
+  });
+
+  it('should reject an exception with structured feedback', async () => {
+    const exception = await createPendingException();
+
+    const response = await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exception.id}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({
+        decision: 'REJECT',
+        reason: 'FALSE_POSITIVE',
+        feedback: 'Contractual evidence was reviewed.',
+      })
+      .expect(201);
+
+    expect(response.body.status).toBe('REJECTED');
+    expect(response.body.decision.reason).toBe('FALSE_POSITIVE');
+    expect(response.body.decision.feedback).toBe(
+      'Contractual evidence was reviewed.',
+    );
+
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/contracts/${exception.contractId}/generate`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .expect(200);
+
+    const saved = await prisma.auditException.findUniqueOrThrow({
+      where: { id: exception.id },
+      include: { decisions: true },
+    });
+
+    expect(saved.status).toBe('REJECTED');
+    expect(saved.decisions).toHaveLength(1);
+  });
+
+  it('should reject a decision without a rejection reason', async () => {
+    const exception = await createPendingException();
+
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exception.id}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({ decision: 'REJECT' })
+      .expect(400);
+  });
+
+  it('should require feedback for the OTHER rejection reason', async () => {
+    const exception = await createPendingException();
+
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exception.id}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({
+        decision: 'REJECT',
+        reason: 'OTHER',
+      })
+      .expect(400);
+  });
+
+  it('should reject a confirmation containing a rejection reason', async () => {
+    const exception = await createPendingException();
+
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exception.id}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({
+        decision: 'CONFIRM',
+        reason: 'FALSE_POSITIVE',
+      })
+      .expect(400);
+  });
+
+  it('should prevent read-only users from deciding exceptions', async () => {
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exceptionA}/decisions`)
+      .set('Authorization', `Bearer ${readOnlyToken}`)
+      .send({ decision: 'CONFIRM' })
+      .expect(403);
+  });
+
+  it('should prevent decisions in another regional', async () => {
+    await request(app.getHttpServer())
+      .post(`/audit-exceptions/${exceptionB}/decisions`)
+      .set('Authorization', `Bearer ${auditorToken}`)
+      .send({ decision: 'CONFIRM' })
+      .expect(404);
+  });
+
+  it('should persist only one decision under concurrency', async () => {
+    const exception = await createPendingException();
+
+    const responses = await Promise.all([
+      request(app.getHttpServer())
+        .post(`/audit-exceptions/${exception.id}/decisions`)
+        .set('Authorization', `Bearer ${auditorToken}`)
+        .send({ decision: 'CONFIRM' }),
+
+      request(app.getHttpServer())
+        .post(`/audit-exceptions/${exception.id}/decisions`)
+        .set('Authorization', `Bearer ${auditorToken}`)
+        .send({
+          decision: 'REJECT',
+          reason: 'FALSE_POSITIVE',
+        }),
+    ]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 409,
+    ]);
+
+    const saved = await prisma.auditException.findUniqueOrThrow({
+      where: { id: exception.id },
+      include: { decisions: true },
+    });
+
+    expect(saved.decisions).toHaveLength(1);
+
+    expect(saved.status).toBe(
+      saved.decisions[0].decision === 'CONFIRM' ? 'CONFIRMED' : 'REJECTED',
+    );
   });
 });

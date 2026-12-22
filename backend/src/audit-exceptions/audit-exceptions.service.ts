@@ -1,6 +1,9 @@
+import { CreateAuditDecisionDto } from './dto/create-audit-decision.dto';
 import {
   Injectable,
   NotFoundException,
+  BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,10 +15,7 @@ import { evaluateUnitPriceDivergence } from './rules/unit-price-divergence.rule'
 export class AuditExceptionsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async generateForContract(
-    id: string,
-    user: AuthenticatedUser,
-  ) {
+  async generateForContract(id: string, user: AuthenticatedUser) {
     const contract = await this.prisma.contract.findFirst({
       where: {
         id,
@@ -67,9 +67,7 @@ export class AuditExceptionsService {
         severity: 'HIGH',
         title: 'Unit price divergence',
         description: `Invoice ${result.documentNumber} diverges from the effective contractual unit price.`,
-        competenceDate: new Date(
-          `${result.competenceDate}T00:00:00.000Z`,
-        ),
+        competenceDate: new Date(`${result.competenceDate}T00:00:00.000Z`),
         expectedAmount: result.expectedAmount,
         chargedAmount: result.chargedAmount,
         differenceAmount: result.differenceAmount,
@@ -93,10 +91,7 @@ export class AuditExceptionsService {
     };
   }
 
-  async findAll(
-    user: AuthenticatedUser,
-    query: ListAuditExceptionsDto,
-  ) {
+  async findAll(user: AuthenticatedUser, query: ListAuditExceptionsDto) {
     const where: Prisma.AuditExceptionWhereInput = {
       contract: {
         regionalId: user.regionalId,
@@ -120,10 +115,7 @@ export class AuditExceptionsService {
         where,
         skip: (query.page - 1) * query.limit,
         take: query.limit,
-        orderBy: [
-          { createdAt: 'desc' },
-          { id: 'asc' },
-        ],
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         include: {
           contract: {
             select: {
@@ -147,39 +139,110 @@ export class AuditExceptionsService {
     };
   }
 
-  async findOne(
+  async findOne(id: string, user: AuthenticatedUser) {
+    const exception = await this.prisma.auditException.findFirst({
+      where: {
+        id,
+        contract: {
+          regionalId: user.regionalId,
+        },
+      },
+      include: {
+        contract: {
+          select: {
+            id: true,
+            code: true,
+          },
+        },
+        decisions: {
+          orderBy: {
+            createdAt: 'desc',
+          },
+        },
+      },
+    });
+
+    if (!exception) {
+      throw new NotFoundException('Audit exception not found');
+    }
+
+    return exception;
+  }
+
+  async decide(
     id: string,
     user: AuthenticatedUser,
+    dto: CreateAuditDecisionDto,
   ) {
-    const exception =
-      await this.prisma.auditException.findFirst({
+    const feedback = dto.feedback?.trim() || null;
+
+    if (dto.decision === 'REJECT' && !dto.reason) {
+      throw new BadRequestException('A rejection reason is required');
+    }
+
+    if (dto.decision === 'CONFIRM' && dto.reason) {
+      throw new BadRequestException(
+        'Rejection reason is not allowed for confirmation',
+      );
+    }
+
+    if (dto.reason === 'OTHER' && !feedback) {
+      throw new BadRequestException(
+        'Feedback is required when reason is OTHER',
+      );
+    }
+
+    const status = dto.decision === 'CONFIRM' ? 'CONFIRMED' : 'REJECTED';
+
+    return this.prisma.$transaction(async (tx) => {
+      const exception = await tx.auditException.findFirst({
         where: {
           id,
           contract: {
             regionalId: user.regionalId,
           },
         },
-        include: {
-          contract: {
-            select: {
-              id: true,
-              code: true,
-            },
-          },
-          decisions: {
-            orderBy: {
-              createdAt: 'desc',
-            },
-          },
+        select: {
+          id: true,
         },
       });
 
-    if (!exception) {
-      throw new NotFoundException(
-        'Audit exception not found',
-      );
-    }
+      if (!exception) {
+        throw new NotFoundException('Audit exception not found');
+      }
 
-    return exception;
+      const updated = await tx.auditException.updateMany({
+        where: {
+          id: exception.id,
+          status: 'PENDING',
+          contract: {
+            regionalId: user.regionalId,
+          },
+        },
+        data: {
+          status,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new ConflictException('Audit exception has already been decided');
+      }
+
+      const decision = await tx.auditDecision.create({
+        data: {
+          auditExceptionId: exception.id,
+          userId: user.id,
+          decision: dto.decision,
+          reason: dto.reason ?? null,
+          feedback,
+        },
+      });
+
+      return {
+        auditExceptionId: exception.id,
+        status,
+        decision,
+      };
+    });
   }
 }

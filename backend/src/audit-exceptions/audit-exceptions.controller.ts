@@ -1,3 +1,4 @@
+import { CreateAuditDecisionDto } from './dto/create-audit-decision.dto';
 import {
   Controller,
   Get,
@@ -9,6 +10,7 @@ import {
   UseGuards,
   UsePipes,
   ValidationPipe,
+  Body,
 } from '@nestjs/common';
 import { AuditExceptionsService } from './audit-exceptions.service';
 import { ListAuditExceptionsDto } from './dto/list-audit-exceptions.dto';
@@ -39,10 +41,7 @@ export class AuditExceptionsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.auditExceptionsService.generateForContract(
-      id,
-      user,
-    );
+    return this.auditExceptionsService.generateForContract(id, user);
   }
 
   @Get()
@@ -51,10 +50,7 @@ export class AuditExceptionsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListAuditExceptionsDto,
   ) {
-    return this.auditExceptionsService.findAll(
-      user,
-      query,
-    );
+    return this.auditExceptionsService.findAll(user, query);
   }
 
   @Get(':id')
@@ -63,9 +59,16 @@ export class AuditExceptionsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.auditExceptionsService.findOne(
-      id,
-      user,
-    );
+    return this.auditExceptionsService.findOne(id, user);
+  }
+
+  @Post(':id/decisions')
+  @RequirePermission(Action.DECIDE, 'AuditException')
+  decide(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateAuditDecisionDto,
+  ) {
+    return this.auditExceptionsService.decide(id, user, dto);
   }
 }
